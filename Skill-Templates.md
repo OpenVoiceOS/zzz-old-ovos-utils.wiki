@@ -32,4 +32,13 @@ https://github.com/OpenVoiceOS/ovos_utils/blob/alpha/0.0.8/ovos_utils/skills/tem
 
 ## Video Collection Skill
 
+THIS IS ALPHA, some features are not fully implemented
+
+- unified homescreen (Known bugs)
+- view history (WIP)
+- search UI (WIP)
+- better_cps integration
+- media collections powered by https://github.com/OpenJarbas/pyvod/
+- search in video metadata
+
 https://github.com/OpenVoiceOS/ovos_utils/blob/alpha/0.0.8/ovos_utils/skills/templates/video_collection.py
