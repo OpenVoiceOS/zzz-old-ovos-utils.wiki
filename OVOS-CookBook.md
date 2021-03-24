@@ -5,15 +5,19 @@ mostly copy paste-able templates for random stuff
 - [OVOS CookBook](#ovos-cookbook)
   * [Messagebus](#messagebus)
     + [Clients](#clients)
+      - [Local Enclosure](#local-enclosure)
+      - [Admin Service](#admin-service)
       - [Live Translator](#live-translator)
       - [Universal chat](#universal-chat)
     + [Event Trackers](#event-trackers)
       - [Gui Tracker](#gui-tracker)
     + [Bus APIs](#bus-apis)
       - [event alert](#event-alert)
-      - [send files](#send-files)
-      - [IntentService](#intentservice)
+      - [send/receive files](#send-receive-files)
+      - [IntentService API](#intentservice-api)
       - [wait for core to be ready](#wait-for-core-to-be-ready)
+      - [Providing services over the messagebus](#providing-services-over-the-messagebus)
+      - [Querying services over the messagebus](#querying-services-over-the-messagebus)
     + [Metrics](#metrics)
       - [Count utterances](#count-utterances)
   * [Configuration](#configuration)
@@ -29,9 +33,78 @@ mostly copy paste-able templates for random stuff
     + [Backend Utils](#backend-utils)
       - [get remote settings](#get-remote-settings)
 
+
 ## Messagebus
 
 ### Clients
+
+#### Local Enclosure
+
+```python
+from ovos_utils.sound.alsa import AlsaControl
+#from ovos_utils.sound.pulse import PulseAudio
+from ovos_utils.log import LOG
+from ovos_utils.messagebus import get_mycroft_bus, Message
+
+
+class MyPretendEnclosure:
+
+    def __init__(self):
+        LOG.info('Setting up client to connect to a local mycroft instance')
+        self.bus = get_mycroft_bus()
+        # None of these are mycroft signals, but you get the point
+        self.bus.on("set.volume", self.handle_set_volume)
+        self.bus.on("speak.volume", self.handle_speak_volume)
+        self.bus.on("mute.volume", self.handle_mute_volume)
+        self.bus.on("unmute.volume", self.handle_unmute_volume)
+        
+        self.alsa = AlsaControl()
+        # self.pulse = PulseAudio()
+        
+    def speak(self, utterance):
+        self.bus.emit(Message('speak', data={'utterance': utterance}))
+        
+    def handle_speak_volume(self, message):
+        volume = self.alsa.get_volume()
+        self.speak(volume)
+        
+    def handle_mute_volume(self, message):
+        if not self.alsa.is_muted():
+            self.alsa.mute()
+        
+    def handle_unmute_volume(self, message):
+        if self.alsa.is_muted():
+            self.alsa.unmute()
+        
+    def handle_set_volume(self, message):
+        volume = message.data.get("volume", 50)
+        assert 0 <= volume <= 100
+        self.alsa.set_volume(volume)
+```
+
+#### Admin Service
+
+```python
+from ovos_utils.system import system_reboot, system_shutdown, ssh_enable, ssh_disable
+from ovos_utils.log import LOG
+from ovos_utils.messagebus import get_mycroft_bus, Message
+
+
+class AdminService:
+
+    def __init__(self):
+        LOG.info('Setting up client to connect to a local mycroft instance')
+        self.bus = get_mycroft_bus()
+        self.bus.on("system.reboot", self.handle_reboot)
+        
+    def speak(self, utterance):
+        LOG.info('Sending speak message...')
+        self.bus.emit(Message('speak', data={'utterance': utterance}))
+        
+    def handle_reboot(self, message):
+        self.speak("rebooting")
+        system_reboot()
+```
 
 #### Live Translator
 
@@ -184,7 +257,7 @@ create_daemon(did_something_happen) # check for something in background
 wait_for_exit_signal()  # wait for ctrl+c
 ```
 
-#### send files
+#### send/receive files
 
 ```python
 from ovos_utils.messagebus import send_binary_data_message, \
@@ -204,19 +277,7 @@ def receive_file(message):
     print("Receiving file")
     path = message.data["path"]
     print(path)
-    hex_data = message.data["binary"]
-
-    # all accepted decode formats
     binary_data = decode_binary_message(message)
-    print(binary_data == original_binary)
-    binary_data = decode_binary_message(hex_data)
-    print(binary_data == original_binary)
-    binary_data = decode_binary_message(message.data)
-    print(binary_data == original_binary)
-    binary_data = decode_binary_message(json.dumps(message.data))
-    print(binary_data == original_binary)
-    binary_data = decode_binary_message(message.serialize())
-    print(binary_data == original_binary)
 
 
 listen_for_message("mycroft.binary.file", receive_file)
@@ -235,7 +296,7 @@ sleep(1)
 send_binary_data_message(original_binary)
 ```
 
-#### IntentService
+#### IntentService API
 
 ```python
 from ovos_utils.intents import IntentQueryApi
@@ -283,6 +344,40 @@ while not loaded:
     sleep(0.5)
 
 print("Skills all loaded!")
+```
+
+#### Providing services over the messagebus
+
+```python
+from ovos_utils.messagebus import BusFeedProvider, Message
+from datetime import datetime
+
+
+class ClockService(BusFeedProvider):
+    def __init__(self, name="clock_transmitter", bus=None):
+        trigger_message  = Message("time.request")
+        super().__init__(trigger_message, name, bus)
+        self.set_data_gatherer(self.handle_get_time)
+        
+    def handle_get_time(self, message):
+        self.update({"date": datetime.now()})
+        
+        
+clock_service = ClockService()
+```
+
+#### Querying services over the messagebus
+
+```python
+from ovos_utils.messagebus import BusFeedConsumer, Message
+
+class Clock(BusFeedConsumer):
+    def __init__(self, name="clock_receiver", timeout=3, bus=None):
+        request_message = Message("time.request")
+        super().__init__(request_message, name, timeout, bus)
+
+clock = Clock()
+date = clock.request()["date"]
 ```
 
 ### Metrics
